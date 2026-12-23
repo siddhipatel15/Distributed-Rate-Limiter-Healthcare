@@ -1,0 +1,18 @@
+flowchart LR
+    Client["Patient / API Client\n(Poor / Normal Network)"]
+    Nginx["Nginx Reverse Proxy\n& Load Balancer\n(:8080)"]
+    API1["FastAPI Instance api-1\n(Uvicorn, Auth, RL, Services)"]
+    API2["FastAPI Instance api-2\n(Uvicorn, Auth, RL, Services)"]
+    Redis[("Redis 7 Standalone\nAtomic Lua Token Bucket\n& Login Attempt Counters\n(noeviction, AOF)")]
+    PG[("PostgreSQL 16\nUsers, Clinics, Doctors,\nAppointments, Idempotency,\nAudit Logs")]
+    Prom["Prometheus Scraper\n(Internal /metrics)"]
+
+    Client -->|"HTTPS / HTTP\nAuthorization + Idempotency-Key"| Nginx
+    Nginx -->|"Round-Robin\nTrusted Proxy Headers"| API1
+    Nginx -->|"Round-Robin\nTrusted Proxy Headers"| API2
+    API1 -->|"EVALSHA (Atomic Lua)"| Redis
+    API2 -->|"EVALSHA (Atomic Lua)"| Redis
+    API1 -->|"Async SQLAlchemy\nTransactions"| PG
+    API2 -->|"Async SQLAlchemy\nTransactions"| PG
+    Prom -.->|"Internal Network"| API1
+    Prom -.->|"Internal Network"| API2

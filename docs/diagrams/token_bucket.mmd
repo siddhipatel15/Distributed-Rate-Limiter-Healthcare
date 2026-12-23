@@ -1,0 +1,19 @@
+flowchart TD
+    Start(["Start: EVALSHA token_bucket.lua\nKEYS[1..N], costs, capacities, refill_rates"]) --> Time["Read Redis Server TIME\nnow = sec + usec / 1e6"]
+    Time --> Loop1["Phase 1: Evaluate All Buckets (i = 1..N)"]
+    Loop1 --> Fetch["HMGET key tokens last_refill"]
+    Fetch --> Valid{"State Present\n& Numeric?"}
+    Valid -- No --> Init["tokens = capacity\nlast_refill = now"]
+    Valid -- Yes --> Refill["elapsed = max(0, now - last_refill)\ntokens = min(capacity, prev + elapsed * rate)\nlast_refill = max(last_refill, now)"]
+    Init --> Check{"tokens >= cost?"}
+    Refill --> Check
+    Check -- Yes --> StoreTemp["Save candidate remaining\n= tokens - cost"]
+    Check -- No --> CalcWait["deficit = cost - tokens\nwait = deficit / refill_rate\nmax_wait = max(max_wait, wait)\nall_allowed = false"]
+    StoreTemp --> Next1{"More keys?"}
+    CalcWait --> Next1
+    Next1 -- Yes --> Loop1
+    Next1 -- No --> Decision{"all_allowed\n== true?"}
+    Decision -- Yes --> Commit["Phase 2: Commit All Buckets\nHMSET tokens, last_refill\nEXPIRE ceil(capacity / rate * 2) + 60"]
+    Commit --> RetAllow(["Return [1, 0, binding_limit, binding_remaining, binding_reset]"])
+    Decision -- No --> RefreshDenied["Do NOT deduct tokens\nOptionally refresh refilled state\nonly if initialized/corrupt"]
+    RefreshDenied --> RetDeny(["Return [0, ceil(max_wait), binding_limit, binding_remaining, ceil(max_wait)]"])

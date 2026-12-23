@@ -1,0 +1,34 @@
+sequenceDiagram
+    autonumber
+    participant Client
+    participant Nginx
+    participant API as FastAPI (api-1 / api-2)
+    participant Redis as Redis (login_attempts.lua)
+    participant Auth as Argon2id (Threadpool)
+    participant DB as PostgreSQL
+
+    Client->>Nginx: POST /api/v1/auth/login (email, password)
+    Nginx->>API: Forward with trusted client IP
+    API->>API: Normalize email, compute HMAC(email) & HMAC(ip)
+    API->>Redis: EVALSHA login_attempts.lua reserve(account_key, ip_key, fail_key, cooldown_key)
+    Redis-->>API: Result (allowed / blocked + retry_after)
+    alt Throttled or In Cooldown
+        API-->>Client: HTTP 429 Too Many Requests (Retry-After, Cache-Control: no-store)
+    else Slot Atomically Reserved
+        API->>DB: Fetch user by normalized email
+        alt User Exists & Active
+            API->>Auth: Verify password against stored Argon2 hash
+        else User Missing or Inactive
+            API->>Auth: Verify password against dummy Argon2 hash (timing parity)
+        end
+        alt Credentials Valid & Active
+            API->>Redis: EVALSHA login_attempts.lua record_success(fail_key, cooldown_key, attempt_id)
+            Note over Redis: Clears account fail/cooldown only;<br/>preserves IP counter
+            API->>API: Sign JWT (sub, role, iat, exp, jti)
+            API-->>Client: HTTP 200 OK (access_token)
+        else Invalid Credentials
+            API->>Redis: EVALSHA login_attempts.lua record_failure(fail_key, cooldown_key, max_fails, cooldown_s)
+            Note over Redis: Sets cooldown key if threshold reached
+            API-->>Client: HTTP 401 Unauthorized (Generic error message)
+        end
+    end

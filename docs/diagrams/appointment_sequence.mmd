@@ -1,0 +1,35 @@
+sequenceDiagram
+    autonumber
+    participant Client
+    participant API as FastAPI (api-1 / api-2)
+    participant Redis
+    participant PG as PostgreSQL
+
+    Client->>API: POST /api/v1/appointments\nAuthorization: Bearer JWT\nIdempotency-Key: <key>\nclient_operation_id: <op_id>
+    API->>API: Verify JWT & patient role
+    API->>Redis: Check token bucket (user, ip, route, user-route)
+    alt Bucket Exhausted
+        Redis-->>API: Deny (retry_after)
+        API-->>Client: HTTP 429 (No idempotency record written)
+    end
+    Redis-->>API: Allow
+    API->>API: Validate payload & compute canonical SHA-256 hash
+    API->>PG: BEGIN TRANSACTION
+    API->>PG: INSERT INTO idempotency_records (...) ON CONFLICT DO NOTHING
+    alt Acquired New Lock Row
+        API->>PG: Validate doctor/clinic active & relationship matches
+        API->>PG: INSERT INTO appointments (...) [Exclusion constraint checks overlap]
+        API->>PG: INSERT INTO audit_logs (...)
+        API->>PG: UPDATE idempotency_records SET response_status_code=201, response_body=..., resource_id=..., completed_at=NOW()
+        API->>PG: COMMIT
+        API-->>Client: HTTP 201 Created (appointment payload)
+    else Existing Row Found
+        API->>PG: SELECT ... FROM idempotency_records FOR UPDATE
+        alt Request Hash Mismatch
+            API->>PG: ROLLBACK
+            API-->>Client: HTTP 409 Conflict (IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD)
+        else Hash Matches
+            API->>PG: COMMIT
+            API-->>Client: HTTP 201 + Idempotency-Replayed: true (stored body)
+        end
+    end

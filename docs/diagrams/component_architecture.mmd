@@ -1,0 +1,30 @@
+flowchart TB
+    subgraph API["FastAPI Application Layer (api-1 / api-2)"]
+        MW["Middleware Stack\nRequestID -> SecurityHeaders -> RequestLogging"]
+        Router["APIRouter (/api/v1)\nAuth | Clinics | Doctors | Appointments | Health"]
+        AuthDep["Auth Dependencies\nJWT Verification + RBAC + Active User Check"]
+        RLDep["Rate Limiter Dependencies\nPolicy Resolver + Key Builder + TokenBucket + LoginLimiter"]
+        Idem["Idempotency Engine\nCanonical SHA-256 Hash + Conflict-Safe TX"]
+        Services["Business Services\nAuthService | ClinicService | DoctorService | AppointmentService | AuditService"]
+        Repos["Repositories\nAsync SQLAlchemy 2.x Queries"]
+        Metrics["Monitoring\nPrometheus Metrics Collector"]
+    end
+
+    subgraph External["Shared Data Tier"]
+        Redis[("Redis\ntoken_bucket.lua\nlogin_attempts.lua")]
+        Postgres[("PostgreSQL\nACID Transactions\nExclusion & Unique Constraints")]
+    end
+
+    MW --> Router
+    Router --> AuthDep
+    Router --> RLDep
+    AuthDep --> RLDep
+    RLDep -->|"EVALSHA / NOSCRIPT recovery"| Redis
+    RLDep --> Idem
+    Idem --> Services
+    Services --> Repos
+    Repos --> Postgres
+    Idem --> Postgres
+    MW --> Metrics
+    RLDep --> Metrics
+    Idem --> Metrics

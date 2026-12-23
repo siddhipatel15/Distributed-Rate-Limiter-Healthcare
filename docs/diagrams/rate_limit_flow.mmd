@@ -1,0 +1,16 @@
+flowchart TD
+    Req["Incoming HTTP Request"] --> Proxy["Nginx Overwrites Untrusted\nX-Forwarded-For / X-Real-IP"]
+    Proxy --> Route["FastAPI Resolves Normalized\nMethod + Route Template\n(e.g. GET /api/v1/doctors/{doctor_id})"]
+    Route --> RLEnabled{"RATE_LIMIT_ENABLED\n== true?"}
+    RLEnabled -- No --> Handler["Proceed to Route Handler\n(Benchmark Baseline Only)"]
+    RLEnabled -- Yes --> Identity["Extract Identity:\n- Verified JWT sub (if authenticated)\n- Trusted Client IP (HMAC-hashed)\n- Normalized route_id"]
+    Identity --> Policies["Resolve Applicable Policies:\n- Global IP\n- User (if auth)\n- Global Route\n- User-Route (if auth)\n- IP-Route"]
+    Policies --> Lua["Execute token_bucket.lua\nAtomically via Redis EVALSHA"]
+    Lua --> RedisErr{"Redis Error /\nTimeout?"}
+    RedisErr -- Yes --> FailPolicy{"Low-risk read &\nfail-open enabled?"}
+    FailPolicy -- Yes --> Handler
+    FailPolicy -- No --> R503["Return HTTP 503\nSERVICE_UNAVAILABLE\nCache-Control: no-store"]
+    RedisErr -- No --> Allowed{"All Buckets\nHave >= Cost?"}
+    Allowed -- Yes --> Deduct["Atomic Deduction on All Buckets\nSet X-RateLimit-* Headers"]
+    Deduct --> Handler
+    Allowed -- No --> Reject["No Tokens Consumed\nCompute Max Retry-After\nReturn HTTP 429 + Cache-Control: no-store"]

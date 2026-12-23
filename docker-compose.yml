@@ -1,0 +1,183 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-healthcare}
+      POSTGRES_USER: ${POSTGRES_USER:-healthcare}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-development_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-healthcare} -d ${POSTGRES_DB:-healthcare}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - healthcare_internal
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - healthcare_internal
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-healthcare}:${POSTGRES_PASSWORD:-development_password}@postgres:5432/${POSTGRES_DB:-healthcare}
+      REDIS_URL: redis://redis:6379/0
+      APP_ENV: ${APP_ENV:-development}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-jwt-secret-change-in-production-32chars}
+      HMAC_KEY: ${HMAC_KEY:-dev-only-hmac-secret-change-in-production-32chars}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - healthcare_internal
+    restart: "no"
+
+  api-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment: &api_env
+      APP_NAME: ${APP_NAME:-Distributed Healthcare Rate Limiter}
+      APP_ENV: ${APP_ENV:-development}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      API_V1_PREFIX: ${API_V1_PREFIX:-/api/v1}
+      INSTANCE_ID: api-1
+      EXPOSE_INSTANCE_HEADER: ${EXPOSE_INSTANCE_HEADER:-true}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-healthcare}:${POSTGRES_PASSWORD:-development_password}@postgres:5432/${POSTGRES_DB:-healthcare}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-jwt-secret-change-in-production-32chars}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_ISSUER: ${JWT_ISSUER:-healthcare-rate-limiter}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-healthcare-api}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      HMAC_KEY: ${HMAC_KEY:-dev-only-hmac-secret-change-in-production-32chars}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_FAILURE_MODE: ${RATE_LIMIT_FAILURE_MODE:-closed}
+      FAIL_OPEN_PUBLIC_READS: ${FAIL_OPEN_PUBLIC_READS:-false}
+      USER_BUCKET_CAPACITY: ${USER_BUCKET_CAPACITY:-100}
+      USER_REFILL_TOKENS_PER_SECOND: ${USER_REFILL_TOKENS_PER_SECOND:-1.666667}
+      IP_BUCKET_CAPACITY: ${IP_BUCKET_CAPACITY:-200}
+      IP_REFILL_TOKENS_PER_SECOND: ${IP_REFILL_TOKENS_PER_SECOND:-3.333333}
+      DEFAULT_ROUTE_BUCKET_CAPACITY: ${DEFAULT_ROUTE_BUCKET_CAPACITY:-500}
+      DEFAULT_ROUTE_REFILL_TOKENS_PER_SECOND: ${DEFAULT_ROUTE_REFILL_TOKENS_PER_SECOND:-8.333333}
+      DOCTORS_BUCKET_CAPACITY: ${DOCTORS_BUCKET_CAPACITY:-60}
+      DOCTORS_REFILL_TOKENS_PER_SECOND: ${DOCTORS_REFILL_TOKENS_PER_SECOND:-1.0}
+      APPOINTMENT_BUCKET_CAPACITY: ${APPOINTMENT_BUCKET_CAPACITY:-10}
+      APPOINTMENT_REFILL_TOKENS_PER_SECOND: ${APPOINTMENT_REFILL_TOKENS_PER_SECOND:-0.166667}
+      AUTH_ROUTE_BUCKET_CAPACITY: ${AUTH_ROUTE_BUCKET_CAPACITY:-60}
+      AUTH_ROUTE_REFILL_TOKENS_PER_SECOND: ${AUTH_ROUTE_REFILL_TOKENS_PER_SECOND:-1.0}
+      ROUTE_POLICY_OVERRIDES_JSON: ${ROUTE_POLICY_OVERRIDES_JSON:-{}}
+      LOGIN_ACCOUNT_MAX_ATTEMPTS: ${LOGIN_ACCOUNT_MAX_ATTEMPTS:-5}
+      LOGIN_IP_MAX_ATTEMPTS: ${LOGIN_IP_MAX_ATTEMPTS:-20}
+      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-900}
+      LOGIN_MAX_FAILED_ATTEMPTS: ${LOGIN_MAX_FAILED_ATTEMPTS:-5}
+      LOGIN_COOLDOWN_SECONDS: ${LOGIN_COOLDOWN_SECONDS:-900}
+      IDEMPOTENCY_RETENTION_HOURS: ${IDEMPOTENCY_RETENTION_HOURS:-168}
+      REDIS_CONNECT_TIMEOUT_SECONDS: ${REDIS_CONNECT_TIMEOUT_SECONDS:-2.0}
+      REDIS_COMMAND_TIMEOUT_SECONDS: ${REDIS_COMMAND_TIMEOUT_SECONDS:-2.0}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
+      METRICS_AUTH_TOKEN: ${METRICS_AUTH_TOKEN:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - healthcare_internal
+    restart: unless-stopped
+
+  api-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      <<: *api_env
+      INSTANCE_ID: api-2
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - healthcare_internal
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api-1:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health > /dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - healthcare_internal
+    restart: unless-stopped
+
+  locust:
+    image: locustio/locust:2.32.5
+    profiles: ["benchmark"]
+    volumes:
+      - ./load_tests:/mnt/locust:ro
+      - ./reports:/mnt/reports
+    command: ["-f", "/mnt/locust/locustfile.py", "--host=http://nginx"]
+    ports:
+      - "8089:8089"
+    depends_on:
+      nginx:
+        condition: service_healthy
+    networks:
+      - healthcare_internal
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  healthcare_internal:
+    driver: bridge

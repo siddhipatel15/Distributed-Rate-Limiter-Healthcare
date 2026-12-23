@@ -1,0 +1,21 @@
+{
+  "concurrent_retries": 8,
+  "idempotency_key": "retry-bench-49198720-8d30-491b-a614-eadab7cda911",
+  "status_codes": [
+    201,
+    201,
+    201,
+    201,
+    201,
+    201,
+    201,
+    201
+  ],
+  "replayed_header_count": 7,
+  "distinct_appointment_ids_returned": 1,
+  "instances_hit": [
+    "api-1",
+    "api-2"
+  ],
+  "no_duplicates": true
+}

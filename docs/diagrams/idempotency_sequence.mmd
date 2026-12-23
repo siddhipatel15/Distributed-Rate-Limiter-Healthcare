@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    participant Client as Retry Client (Poor Network)
+    participant Nginx
+    participant API1 as FastAPI api-1
+    participant API2 as FastAPI api-2
+    participant PG as PostgreSQL
+
+    Note over Client: Persist client_operation_id & Idempotency-Key locally
+    Client->>Nginx: Attempt 1: POST /api/v1/appointments (Key=K1, OpID=O1)
+    Nginx->>API1: Route to api-1
+    API1->>PG: TX: Insert idempotency_record + appointment + audit_log
+    PG-->>API1: COMMIT succeeded (1 row created)
+    API1--xClient: Network timeout / dropped response
+
+    Note over Client: Exponential backoff + full jitter
+    Client->>Nginx: Attempt 2: Retry same POST (Key=K1, OpID=O1)
+    Nginx->>API2: Route to api-2
+    API2->>PG: TX: Lookup idempotency_record (user_id, scope, K1)
+    alt Cache Record Exists (Within Retention)
+        PG-->>API2: Completed record (hash matches)
+        API2-->>Client: HTTP 201 Created + Idempotency-Replayed: true
+    else Cache Record Expired (After Retention)
+        API2->>PG: Lookup appointment by (patient_id, client_operation_id=O1)
+        PG-->>API2: Existing appointment (operation_request_hash matches)
+        API2-->>Client: HTTP 200/201 Reconstructed response + Idempotency-Replayed: true
+    end
+    Note over PG: Total appointments for (patient_id, O1) == 1

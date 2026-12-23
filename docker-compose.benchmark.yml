@@ -1,0 +1,18 @@
+# Override file for isolated before-and-after benchmark runs.
+# Usage:
+#   Baseline:     $env:RATE_LIMIT_ENABLED="false"; docker compose -f docker-compose.yml -f docker-compose.benchmark.yml up -d --build
+#   Rate-limited: $env:RATE_LIMIT_ENABLED="true";  docker compose -f docker-compose.yml -f docker-compose.benchmark.yml up -d --build
+services:
+  api-1:
+    environment:
+      APP_ENV: benchmark
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      EXPOSE_INSTANCE_HEADER: "true"
+      LOG_LEVEL: WARNING
+
+  api-2:
+    environment:
+      APP_ENV: benchmark
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      EXPOSE_INSTANCE_HEADER: "true"
+      LOG_LEVEL: WARNING

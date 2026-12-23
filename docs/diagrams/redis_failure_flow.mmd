@@ -1,0 +1,13 @@
+flowchart TD
+    Call["Rate Limiter Calls Redis\n(connect_timeout=2s, command_timeout=2s)"] --> OK{"Redis\nResponded?"}
+    OK -- Yes --> Normal["Apply Token Bucket /\nLogin Limiter Decision\n(200/201 or 429)"]
+    OK -- No --> Log["Log Structured Error\nIncrement redis_errors_total\n(no secrets logged)"]
+    Log --> OpType{"Operation\nCategory?"}
+    OpType -- "Login / Auth" --> Closed503["Fail Closed:\nHTTP 503 SERVICE_UNAVAILABLE\nCache-Control: no-store"]
+    OpType -- "State-Changing Write\n(POST / cancel / admin)" --> Closed503
+    OpType -- "Protected Read" --> Mode{"RATE_LIMIT_FAILURE_MODE\n== 'open' AND\nlow-risk public read?"}
+    Mode -- No --> Closed503
+    Mode -- Yes --> OpenAllow["Fail Open (Explicit Config Only):\nAllow Request + Set Warning Header\nIncrement fail_open_total metric"]
+    Closed503 --> Recover["Next Request Probes Redis\n(No Infinite Retry Loop)\nAuto-recovers when Redis is healthy"]
+    OpenAllow --> Recover
+    NotePG["Note: PostgreSQL idempotency\nremains fully active regardless\nof Redis availability"]

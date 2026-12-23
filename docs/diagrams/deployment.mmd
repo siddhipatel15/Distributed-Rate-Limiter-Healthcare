@@ -1,0 +1,32 @@
+flowchart TB
+    Host["Host Machine\nhttp://localhost:8080"]
+    subgraph PublicNet["External Mapping"]
+        Port8080["Port 8080 -> nginx:80"]
+    end
+
+    subgraph InternalNet["Docker Internal Network (healthcare_internal)"]
+        Nginx["nginx:1.27-alpine\n(Load Balancer, Proxy Headers,\nBody Limit 1m, No Unsafe Retry)"]
+        API1["api-1\n(python:3.12-slim, non-root,\nUvicorn, INSTANCE_ID=api-1)"]
+        API2["api-2\n(python:3.12-slim, non-root,\nUvicorn, INSTANCE_ID=api-2)"]
+        Migrate["migrate (one-shot)\n(alembic upgrade head)"]
+        Redis[("redis:7.4-alpine\n(appendonly yes,\nmaxmemory-policy noeviction)")]
+        PG[("postgres:16-alpine\n(btree_gist extension)")]
+        Locust["locust (profile: benchmark)\n(Load Testing Driver)"]
+    end
+
+    subgraph Volumes["Persistent Volumes"]
+        PGVol[("postgres_data")]
+        RedisVol[("redis_data")]
+    end
+
+    Host --> Port8080 --> Nginx
+    Nginx --> API1
+    Nginx --> API2
+    Migrate -->|"runs before APIs start"| PG
+    API1 --> PG
+    API2 --> PG
+    API1 --> Redis
+    API2 --> Redis
+    PG --- PGVol
+    Redis --- RedisVol
+    Locust -.->|"benchmark profile"| Nginx

@@ -1,0 +1,11 @@
+{
+  "label": "rate_limited_normal",
+  "timestamp_utc": "2026-12-23T07:09:18.112818+00:00",
+  "rate_limit_enabled": "true",
+  "users": 10,
+  "spawn_rate": 5,
+  "run_time": "20s",
+  "os": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+  "python": "3.12.16",
+  "processor": ""
+}

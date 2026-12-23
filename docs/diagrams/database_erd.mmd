@@ -1,0 +1,82 @@
+erDiagram
+    USERS {
+        uuid id PK
+        string full_name
+        string email UK "normalized lowercase"
+        string password_hash "Argon2id"
+        string role "patient|doctor|receptionist|admin"
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    CLINICS {
+        uuid id PK
+        string name
+        string address
+        string city
+        string contact_number
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    DOCTORS {
+        uuid id PK
+        uuid clinic_id FK
+        uuid user_id FK "nullable"
+        string full_name
+        string specialization
+        integer consultation_duration "minutes"
+        boolean is_available
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    APPOINTMENTS {
+        uuid id PK
+        uuid patient_id FK
+        uuid doctor_id FK
+        uuid clinic_id FK
+        string client_operation_id "UK with patient_id"
+        string operation_request_hash "SHA-256"
+        timestamptz appointment_start
+        timestamptz appointment_end
+        string status "scheduled|confirmed|completed|cancelled"
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz cancelled_at "nullable"
+    }
+
+    IDEMPOTENCY_RECORDS {
+        uuid id PK
+        uuid user_id FK
+        string operation_scope "e.g. POST:/api/v1/appointments"
+        string idempotency_key "UK with user_id, scope"
+        string request_hash "SHA-256"
+        integer response_status_code
+        jsonb response_body "sanitized replay payload"
+        uuid resource_id "nullable"
+        timestamptz created_at
+        timestamptz completed_at "nullable"
+        timestamptz expires_at "indexed"
+    }
+
+    AUDIT_LOGS {
+        uuid id PK
+        uuid user_id FK "nullable"
+        string action
+        string resource_type
+        string resource_id "nullable"
+        string request_id
+        jsonb metadata "redacted"
+        timestamptz created_at "indexed"
+    }
+
+    CLINICS ||--o{ DOCTORS : "employs"
+    USERS ||--o| DOCTORS : "optional profile"
+    USERS ||--o{ APPOINTMENTS : "books as patient"
+    DOCTORS ||--o{ APPOINTMENTS : "attends"
+    CLINICS ||--o{ APPOINTMENTS : "hosts"
+    USERS ||--o{ IDEMPOTENCY_RECORDS : "owns"
+    USERS ||--o{ AUDIT_LOGS : "triggers"

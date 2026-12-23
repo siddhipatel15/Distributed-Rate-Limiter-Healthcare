@@ -1,0 +1,39 @@
+[
+  {
+    "url": "http://nginx/api/v1/doctors",
+    "concurrency": 500,
+    "elapsed_seconds": 12.0303,
+    "status_counts": {
+      "200": 61,
+      "429": 439
+    },
+    "instance_distribution": {
+      "api-1": 251,
+      "api-2": 249
+    },
+    "admitted_count": 61,
+    "rejected_429_count": 439,
+    "error_count": 0,
+    "success_latency": {
+      "count": 61,
+      "avg_ms": 3443.17,
+      "p95_ms": 4141.61,
+      "max_ms": 5280.59
+    },
+    "rejected_latency": {
+      "count": 439,
+      "avg_ms": 7448.07,
+      "p95_ms": 10769.72,
+      "max_ms": 10929.44
+    },
+    "sample_retry_after": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "expected_max_admissions": 72,
+    "within_bound": true
+  }
+]

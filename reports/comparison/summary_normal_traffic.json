@@ -1,0 +1,34 @@
+{
+  "label": "Normal Traffic",
+  "baseline": {
+    "request_count": 1112,
+    "failure_count": 0,
+    "median_ms": 9.0,
+    "avg_ms": 10.858100717623872,
+    "min_ms": 2.7261180000550667,
+    "max_ms": 297.04530899994097,
+    "p95_ms": 17.0,
+    "p99_ms": 73.0,
+    "rps": 60.3762743708636
+  },
+  "rate_limited": {
+    "request_count": 1194,
+    "failure_count": 0,
+    "median_ms": 5.0,
+    "avg_ms": 7.2114820376895254,
+    "min_ms": 2.6112909999937983,
+    "max_ms": 123.05885999990096,
+    "p95_ms": 13.0,
+    "p99_ms": 26.0,
+    "rps": 62.47725843546084
+  },
+  "differences": {
+    "request_count": "+7.4%",
+    "failure_count": "N/A (baseline=0)",
+    "rps": "+3.5%",
+    "avg_ms": "-33.6%",
+    "median_ms": "-44.4%",
+    "p95_ms": "-23.5%",
+    "p99_ms": "-64.4%"
+  }
+}
